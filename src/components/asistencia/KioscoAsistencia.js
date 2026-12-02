@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Fingerprint, Search, ArrowLeft, Delete, LogIn, LogOut, CircleCheck, CircleAlert, RefreshCw, MapPin, LoaderCircle,
+  CalendarDays,
 } from 'lucide-react';
 import kioscoApi from '../../kioscoApi';
 import BrandLogo from '../BrandLogo';
@@ -48,6 +49,8 @@ const KioscoAsistencia = () => {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
   const [resultado, setResultado] = useState(null);
+  // Eventos de hoy entre los que el técnico debe elegir al marcar la entrada (null = no aplica)
+  const [eventosElegir, setEventosElegir] = useState(null);
   const [cuentaAtras, setCuentaAtras] = useState(SEGUNDOS_RESULTADO);
   const [geocercaActiva, setGeocercaActiva] = useState(false);
   const [geo, setGeo] = useState(GEO_INICIAL);
@@ -94,6 +97,7 @@ const KioscoAsistencia = () => {
     setPin('');
     setError('');
     setResultado(null);
+    setEventosElegir(null);
     setBusqueda('');
     setGeo(GEO_INICIAL);
   }, []);
@@ -145,7 +149,8 @@ const KioscoAsistencia = () => {
     else setPin((p) => (p.length < PIN_MAX ? p + tecla : p));
   }, []);
 
-  const marcar = useCallback(async (tipo) => {
+  // eventoId: el evento elegido cuando el servidor pidió elegir (solo entrada)
+  const marcar = useCallback(async (tipo, eventoId) => {
     if (!seleccionado || pin.length < PIN_MIN || enviando) return;
     registrarActividad();
     try {
@@ -165,10 +170,17 @@ const KioscoAsistencia = () => {
         ubicacion = { lat: pos.lat, lng: pos.lng, precision_m: pos.precision_m };
       }
       const aviso = setTimeout(() => setServidorLento(true), 4000);
-      const res = await kioscoApi.post('/kiosco/marcar', { empleado_id: seleccionado.id, pin, tipo, ubicacion })
-        .finally(() => { clearTimeout(aviso); setServidorLento(false); });
+      const res = await kioscoApi.post('/kiosco/marcar', {
+        empleado_id: seleccionado.id, pin, tipo, ubicacion, evento_id: eventoId,
+      }).finally(() => { clearTimeout(aviso); setServidorLento(false); });
+      if (res.data.requiere_evento) {
+        setEventosElegir(res.data.eventos);
+        return;
+      }
+      setEventosElegir(null);
       setResultado(res.data);
     } catch (err) {
+      setEventosElegir(null);
       setError(mensajeError(err, err.code === 'ECONNABORTED' || !err.response
         ? 'Sin conexión con el servidor. Intenta de nuevo.'
         : 'No se pudo registrar la marca.'));
@@ -182,13 +194,17 @@ const KioscoAsistencia = () => {
   useEffect(() => {
     if (!seleccionado || resultado) return undefined;
     const onKey = (e) => {
+      if (eventosElegir) {
+        if (e.key === 'Escape') { registrarActividad(); setEventosElegir(null); }
+        return;
+      }
       if (/^\d$/.test(e.key)) pulsarTecla(e.key);
       else if (e.key === 'Backspace') pulsarTecla('borrar');
       else if (e.key === 'Escape') reiniciar();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [seleccionado, resultado, pulsarTecla, reiniciar]);
+  }, [seleccionado, resultado, eventosElegir, pulsarTecla, reiniciar]);
 
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLocaleLowerCase('es');
@@ -253,6 +269,59 @@ const KioscoAsistencia = () => {
         <button onClick={reiniciar} className="btn-secondary mt-6 w-full py-3">
           Listo ({cuentaAtras})
         </button>
+      </div>
+    );
+  }
+
+  // Paso 2b: el técnico tiene varios eventos hoy y elige a cuál marca la entrada
+  if (seleccionado && eventosElegir) {
+    return contenedor(
+      <div className="card w-full max-w-md p-6 animate-slide-up">
+        <button
+          onClick={() => { registrarActividad(); setEventosElegir(null); }}
+          disabled={enviando}
+          className="btn-ghost btn-sm -ml-2 mb-3"
+        >
+          <ArrowLeft size={16} /> Volver
+        </button>
+        <p className="text-center text-neutral-400 text-sm">{seleccionado.nombre}</p>
+        <p className="text-center font-display text-2xl font-normal tracking-wide text-white mb-1">
+          ¿A qué evento entras?
+        </p>
+        <p className="text-center text-sm text-neutral-400 mb-5">
+          Hoy estás asignado/a a {eventosElegir.length} eventos. La salida se registrará en el mismo.
+        </p>
+
+        {error && (
+          <div className="flex items-start gap-2 text-sm text-red-300 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 mb-4 animate-slide-down" role="alert">
+            <CircleAlert size={18} className="shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-3">
+          {eventosElegir.map((ev) => (
+            <button
+              key={ev.id}
+              type="button"
+              onClick={() => marcar('entrada', ev.id)}
+              disabled={enviando}
+              className="card-hover px-4 py-4 text-left active:scale-[0.98] transition-transform disabled:opacity-40"
+            >
+              <span className="flex items-center gap-2 text-white font-medium text-base">
+                <CalendarDays size={18} className="shrink-0 text-emerald-400" /> {ev.nombre}
+              </span>
+              {ev.empresa_nombre && (
+                <span className="block text-sm text-neutral-400 mt-1 ml-[26px]">{ev.empresa_nombre}</span>
+              )}
+            </button>
+          ))}
+        </div>
+        {enviando && (
+          <p className="text-center text-xs text-neutral-500 mt-3" role="status">
+            {servidorLento ? 'El servidor se está iniciando, puede tardar hasta un minuto…' : 'Registrando…'}
+          </p>
+        )}
       </div>
     );
   }
