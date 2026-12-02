@@ -9,8 +9,8 @@ import {
   formatearDuracion, formatearHoraCorta, mensajeError, obtenerUbicacion, formatearDistancia,
 } from '../../helpers/asistencia';
 
-const PIN_MIN = 4;
-const PIN_MAX = 6;
+// El PIN siempre tiene exactamente 4 dígitos
+const PIN_LARGO = 4;
 const SEGUNDOS_RESULTADO = 6;
 const SEGUNDOS_INACTIVIDAD = 30;
 const REFRESCO_EMPLEADOS_MS = 5 * 60 * 1000;
@@ -49,8 +49,9 @@ const KioscoAsistencia = () => {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
   const [resultado, setResultado] = useState(null);
-  // Eventos de hoy entre los que el técnico debe elegir al marcar la entrada (null = no aplica)
+  // Eventos entre los que el técnico debe elegir para la marca `tipo` (null = no aplica)
   const [eventosElegir, setEventosElegir] = useState(null);
+  const [tipoElegir, setTipoElegir] = useState('entrada');
   const [cuentaAtras, setCuentaAtras] = useState(SEGUNDOS_RESULTADO);
   const [geocercaActiva, setGeocercaActiva] = useState(false);
   const [geo, setGeo] = useState(GEO_INICIAL);
@@ -146,12 +147,12 @@ const KioscoAsistencia = () => {
     setError('');
     if (tecla === 'borrar') setPin((p) => p.slice(0, -1));
     else if (tecla === 'limpiar') setPin('');
-    else setPin((p) => (p.length < PIN_MAX ? p + tecla : p));
+    else setPin((p) => (p.length < PIN_LARGO ? p + tecla : p));
   }, []);
 
-  // eventoId: el evento elegido cuando el servidor pidió elegir (solo entrada)
+  // eventoId: el evento elegido cuando el servidor pidió elegir
   const marcar = useCallback(async (tipo, eventoId) => {
-    if (!seleccionado || pin.length < PIN_MIN || enviando) return;
+    if (!seleccionado || pin.length !== PIN_LARGO || enviando) return;
     registrarActividad();
     try {
       setEnviando(true);
@@ -174,6 +175,7 @@ const KioscoAsistencia = () => {
         empleado_id: seleccionado.id, pin, tipo, ubicacion, evento_id: eventoId,
       }).finally(() => { clearTimeout(aviso); setServidorLento(false); });
       if (res.data.requiere_evento) {
+        setTipoElegir(tipo);
         setEventosElegir(res.data.eventos);
         return;
       }
@@ -273,8 +275,9 @@ const KioscoAsistencia = () => {
     );
   }
 
-  // Paso 2b: el técnico tiene varios eventos hoy y elige a cuál marca la entrada
+  // Paso 2b: el técnico tiene varios eventos ese día y elige a cuál corresponde la marca
   if (seleccionado && eventosElegir) {
+    const esEntrada = tipoElegir === 'entrada';
     return contenedor(
       <div className="card w-full max-w-md p-6 animate-slide-up">
         <button
@@ -286,10 +289,12 @@ const KioscoAsistencia = () => {
         </button>
         <p className="text-center text-neutral-400 text-sm">{seleccionado.nombre}</p>
         <p className="text-center font-display text-2xl font-normal tracking-wide text-white mb-1">
-          ¿A qué evento entras?
+          {esEntrada ? '¿A qué evento entras?' : '¿De qué evento sales?'}
         </p>
         <p className="text-center text-sm text-neutral-400 mb-5">
-          Hoy estás asignado/a a {eventosElegir.length} eventos. La salida se registrará en el mismo.
+          {esEntrada
+            ? `Hoy estás asignado/a a ${eventosElegir.length} eventos. La salida se registrará en el mismo.`
+            : `Tu entrada no tiene evento y ese día estás asignado/a a ${eventosElegir.length}. Elige en cuál trabajaste.`}
         </p>
 
         {error && (
@@ -304,15 +309,22 @@ const KioscoAsistencia = () => {
             <button
               key={ev.id}
               type="button"
-              onClick={() => marcar('entrada', ev.id)}
-              disabled={enviando}
-              className="card-hover px-4 py-4 text-left active:scale-[0.98] transition-transform disabled:opacity-40"
+              onClick={() => marcar(tipoElegir, ev.id)}
+              disabled={enviando || ev.completado}
+              aria-disabled={ev.completado}
+              className="card-hover px-4 py-4 text-left active:scale-[0.98] transition-transform disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100"
             >
               <span className="flex items-center gap-2 text-white font-medium text-base">
-                <CalendarDays size={18} className="shrink-0 text-emerald-400" /> {ev.nombre}
+                {ev.completado
+                  ? <CircleCheck size={18} className="shrink-0 text-neutral-500" />
+                  : <CalendarDays size={18} className="shrink-0 text-emerald-400" />}
+                {ev.nombre}
               </span>
               {ev.empresa_nombre && (
                 <span className="block text-sm text-neutral-400 mt-1 ml-[26px]">{ev.empresa_nombre}</span>
+              )}
+              {ev.completado && (
+                <span className="block text-xs text-neutral-500 mt-1 ml-[26px]">Ya marcaste entrada y salida</span>
               )}
             </button>
           ))}
@@ -328,7 +340,7 @@ const KioscoAsistencia = () => {
 
   // Paso 2: PIN
   if (seleccionado) {
-    const puedeMarcar = pin.length >= PIN_MIN && !enviando;
+    const puedeMarcar = pin.length === PIN_LARGO && !enviando;
     return contenedor(
       <div className="card w-full max-w-md p-6 animate-slide-up">
         <button onClick={reiniciar} className="btn-ghost btn-sm -ml-2 mb-3">
@@ -362,12 +374,12 @@ const KioscoAsistencia = () => {
 
         <p className="label text-center">Ingresa tu PIN</p>
         <div className="flex justify-center gap-3 mb-4" aria-label={`PIN: ${pin.length} dígitos ingresados`}>
-          {Array.from({ length: PIN_MAX }).map((_, i) => (
+          {Array.from({ length: PIN_LARGO }).map((_, i) => (
             <span
               key={i}
               className={`w-4 h-4 rounded-full border transition-all ${
                 i < pin.length ? 'bg-white border-white scale-110' : 'border-neutral-600'
-              } ${i >= PIN_MIN && i >= pin.length ? 'opacity-40' : ''}`}
+              }`}
             />
           ))}
         </div>
