@@ -12,6 +12,7 @@ import EventosAdmin from './components/eventos/EventosAdmin';
 import EmpresasAdmin from './components/empresas/EmpresasAdmin';
 import TecnicosAdmin from './components/tecnicos/TecnicosAdmin';
 import KioscoAsistencia from './components/asistencia/KioscoAsistencia';
+import PoliticaPrivacidad from './components/PoliticaPrivacidad';
 import BrandLogo from './components/BrandLogo';
 import api from './api';
 
@@ -209,6 +210,8 @@ const App = () => (
       <Route path="/login" element={<Login />} />
       {/* Kiosco público: los trabajadores se identifican con su PIN, sin iniciar sesión */}
       <Route path="/asistencia" element={<KioscoAsistencia />} />
+      {/* Aviso de privacidad (público): enlazado desde el kiosco */}
+      <Route path="/privacidad" element={<PoliticaPrivacidad />} />
 
       {/* Panel de administración: una sola verificación de sesión para todas sus rutas */}
       <Route element={<ProtectedRoute><PanelLayout /></ProtectedRoute>}>

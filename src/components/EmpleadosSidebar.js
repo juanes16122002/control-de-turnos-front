@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { HardHat, Plus, X, Check, UserCheck, Search, Settings2 } from 'lucide-react';
+import { activosPrimero, esActivo } from '../helpers/asistencia';
 
 /**
  * Lista lateral de técnicos en "Agregar turno": sirve para elegir a quién se le cargan turnos
@@ -19,7 +20,7 @@ const EmpleadosSidebar = ({
   onSelectEmpleado,
 }) => {
   const [busqueda, setBusqueda] = useState('');
-  const filtrados = empleados.filter((e) => e.nombre.toLowerCase().includes(busqueda.trim().toLowerCase()));
+  const filtrados = activosPrimero(empleados).filter((e) => e.nombre.toLowerCase().includes(busqueda.trim().toLowerCase()));
 
   return (
     <aside className="w-full md:w-72 lg:w-80 border-b md:border-b-0 md:border-r border-neutral-800/50 bg-neutral-900/30 flex flex-col shrink-0" aria-label="Técnicos">
@@ -106,6 +107,7 @@ const EmpleadosSidebar = ({
                   <span className={`text-sm font-medium truncate block ${estaSeleccionado ? 'text-white' : 'text-neutral-300'}`}>
                     {empleado.nombre}
                   </span>
+                  {!esActivo(empleado) && <span className="text-[10px] text-neutral-500 mr-2">Inactivo</span>}
                   {empleado.tarifa_hora != null && (
                     <span className="text-[10px] text-neutral-500">${Number(empleado.tarifa_hora).toLocaleString('es-CL')}/h</span>
                   )}

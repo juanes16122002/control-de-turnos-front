@@ -16,6 +16,8 @@ const AsistenciaFormModal = ({ asistencia, empleados, eventos = [], onClose, onG
   const [entrada, setEntrada] = useState(isoAInputLocal(asistencia?.entrada));
   const [salida, setSalida] = useState(isoAInputLocal(asistencia?.salida));
   const [observacion, setObservacion] = useState(asistencia?.observacion || '');
+  // Al corregir, el motivo es obligatorio: queda en el historial junto a los valores anteriores
+  const [motivo, setMotivo] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
 
@@ -27,6 +29,7 @@ const AsistenciaFormModal = ({ asistencia, empleados, eventos = [], onClose, onG
     if (salida && new Date(salida) <= new Date(entrada)) {
       return setError('La salida debe ser posterior a la entrada');
     }
+    if (editando && motivo.trim().length < 3) return setError('Escribe el motivo de la corrección');
 
     const payload = {
       entrada: inputLocalAIso(entrada),
@@ -34,6 +37,7 @@ const AsistenciaFormModal = ({ asistencia, empleados, eventos = [], onClose, onG
       observacion: observacion.trim() || null,
     };
     if (eventoId !== EVENTO_AUTO) payload.evento_id = eventoId ? Number(eventoId) : null;
+    if (editando) payload.motivo = motivo.trim();
 
     try {
       setGuardando(true);
@@ -98,7 +102,23 @@ const AsistenciaFormModal = ({ asistencia, empleados, eventos = [], onClose, onG
             placeholder="Ej: olvidó marcar la salida, se corrigió según supervisor"
           />
         </div>
-        <p className="text-xs text-neutral-500">Los cambios hechos aquí quedan marcados como registro <b>manual (admin)</b>.</p>
+        {editando && (
+          <div>
+            <label className="label" htmlFor="asis-motivo">Motivo de la corrección</label>
+            <input
+              id="asis-motivo"
+              className="input"
+              maxLength={500}
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+              placeholder="Ej: olvidó marcar la salida, confirmado por el supervisor"
+            />
+          </div>
+        )}
+        <p className="text-xs text-neutral-500">
+          Los cambios hechos aquí quedan marcados como registro <b>manual (admin)</b>
+          {editando && <> y en el historial de la asistencia, con los valores anteriores y el motivo</>}.
+        </p>
 
         {error && (
           <div className="flex items-center gap-2 text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">

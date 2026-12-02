@@ -4,6 +4,7 @@ import {
   calcularValoresTurno,
   formatearMoneda,
 } from '../helpers/horas';
+import { activosPrimero, nombreConEstado } from '../helpers/asistencia';
 import {
   Search,
   FileSpreadsheet,
@@ -192,8 +193,8 @@ const AllTurnos = () => {
               className="select py-1.5 text-xs w-full sm:w-44 pl-10"
             >
               <option value="">Todos los técnicos</option>
-              {empleados.map((emp) => (
-                <option key={emp.id} value={emp.id}>{emp.nombre}</option>
+              {activosPrimero(empleados).map((emp) => (
+                <option key={emp.id} value={emp.id}>{nombreConEstado(emp)}</option>
               ))}
             </select>
           </div>

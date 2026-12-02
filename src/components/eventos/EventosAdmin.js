@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import api from '../../api';
 import EventoFormModal from './EventoFormModal';
-import { formatearFechaISO, hoyISO, mensajeError } from '../../helpers/asistencia';
+import { formatearFechaISO, hoyISO, mensajeError, esActivo } from '../../helpers/asistencia';
 
 const VISTAS = [
   { id: 'proximos', label: 'En curso y próximos' },
@@ -197,7 +197,8 @@ const EventosAdmin = () => {
         <EventoFormModal
           evento={modal.evento}
           empresas={empresas}
-          empleados={empleados}
+          // Desactivados solo si ya estaban asignados a este evento (no se ofrecen para asignar)
+          empleados={empleados.filter((e) => esActivo(e) || modal.evento?.empleados?.some((x) => x.id === e.id))}
           onClose={() => setModal(null)}
           onEmpresaCreada={(emp) => setEmpresas((prev) => [...prev, emp].sort((a, b) => a.nombre.localeCompare(b.nombre)))}
           onTecnicoCreado={(tec) => setEmpleados((prev) => [...prev, tec].sort((a, b) => a.nombre.localeCompare(b.nombre)))}
