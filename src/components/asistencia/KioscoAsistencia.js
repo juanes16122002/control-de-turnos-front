@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Fingerprint, Search, ArrowLeft, Delete, LogIn, LogOut, CircleCheck, CircleAlert, RefreshCw, MapPin, LoaderCircle,
+  CalendarDays,
 } from 'lucide-react';
 import kioscoApi from '../../kioscoApi';
 import BrandLogo from '../BrandLogo';
@@ -8,8 +9,8 @@ import {
   formatearDuracion, formatearHoraCorta, mensajeError, obtenerUbicacion, formatearDistancia,
 } from '../../helpers/asistencia';
 
-const PIN_MIN = 4;
-const PIN_MAX = 6;
+// El PIN siempre tiene exactamente 4 dígitos
+const PIN_LARGO = 4;
 const SEGUNDOS_RESULTADO = 6;
 const SEGUNDOS_INACTIVIDAD = 30;
 const REFRESCO_EMPLEADOS_MS = 5 * 60 * 1000;
@@ -48,6 +49,9 @@ const KioscoAsistencia = () => {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
   const [resultado, setResultado] = useState(null);
+  // Eventos entre los que el técnico debe elegir para la marca `tipo` (null = no aplica)
+  const [eventosElegir, setEventosElegir] = useState(null);
+  const [tipoElegir, setTipoElegir] = useState('entrada');
   const [cuentaAtras, setCuentaAtras] = useState(SEGUNDOS_RESULTADO);
   const [geocercaActiva, setGeocercaActiva] = useState(false);
   const [geo, setGeo] = useState(GEO_INICIAL);
@@ -94,6 +98,7 @@ const KioscoAsistencia = () => {
     setPin('');
     setError('');
     setResultado(null);
+    setEventosElegir(null);
     setBusqueda('');
     setGeo(GEO_INICIAL);
   }, []);
@@ -142,11 +147,12 @@ const KioscoAsistencia = () => {
     setError('');
     if (tecla === 'borrar') setPin((p) => p.slice(0, -1));
     else if (tecla === 'limpiar') setPin('');
-    else setPin((p) => (p.length < PIN_MAX ? p + tecla : p));
+    else setPin((p) => (p.length < PIN_LARGO ? p + tecla : p));
   }, []);
 
-  const marcar = useCallback(async (tipo) => {
-    if (!seleccionado || pin.length < PIN_MIN || enviando) return;
+  // eventoId: el evento elegido cuando el servidor pidió elegir
+  const marcar = useCallback(async (tipo, eventoId) => {
+    if (!seleccionado || pin.length !== PIN_LARGO || enviando) return;
     registrarActividad();
     try {
       setEnviando(true);
@@ -165,10 +171,18 @@ const KioscoAsistencia = () => {
         ubicacion = { lat: pos.lat, lng: pos.lng, precision_m: pos.precision_m };
       }
       const aviso = setTimeout(() => setServidorLento(true), 4000);
-      const res = await kioscoApi.post('/kiosco/marcar', { empleado_id: seleccionado.id, pin, tipo, ubicacion })
-        .finally(() => { clearTimeout(aviso); setServidorLento(false); });
+      const res = await kioscoApi.post('/kiosco/marcar', {
+        empleado_id: seleccionado.id, pin, tipo, ubicacion, evento_id: eventoId,
+      }).finally(() => { clearTimeout(aviso); setServidorLento(false); });
+      if (res.data.requiere_evento) {
+        setTipoElegir(tipo);
+        setEventosElegir(res.data.eventos);
+        return;
+      }
+      setEventosElegir(null);
       setResultado(res.data);
     } catch (err) {
+      setEventosElegir(null);
       setError(mensajeError(err, err.code === 'ECONNABORTED' || !err.response
         ? 'Sin conexión con el servidor. Intenta de nuevo.'
         : 'No se pudo registrar la marca.'));
@@ -182,13 +196,17 @@ const KioscoAsistencia = () => {
   useEffect(() => {
     if (!seleccionado || resultado) return undefined;
     const onKey = (e) => {
+      if (eventosElegir) {
+        if (e.key === 'Escape') { registrarActividad(); setEventosElegir(null); }
+        return;
+      }
       if (/^\d$/.test(e.key)) pulsarTecla(e.key);
       else if (e.key === 'Backspace') pulsarTecla('borrar');
       else if (e.key === 'Escape') reiniciar();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [seleccionado, resultado, pulsarTecla, reiniciar]);
+  }, [seleccionado, resultado, eventosElegir, pulsarTecla, reiniciar]);
 
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLocaleLowerCase('es');
@@ -257,9 +275,72 @@ const KioscoAsistencia = () => {
     );
   }
 
+  // Paso 2b: el técnico tiene varios eventos ese día y elige a cuál corresponde la marca
+  if (seleccionado && eventosElegir) {
+    const esEntrada = tipoElegir === 'entrada';
+    return contenedor(
+      <div className="card w-full max-w-md p-6 animate-slide-up">
+        <button
+          onClick={() => { registrarActividad(); setEventosElegir(null); }}
+          disabled={enviando}
+          className="btn-ghost btn-sm -ml-2 mb-3"
+        >
+          <ArrowLeft size={16} /> Volver
+        </button>
+        <p className="text-center text-neutral-400 text-sm">{seleccionado.nombre}</p>
+        <p className="text-center font-display text-2xl font-normal tracking-wide text-white mb-1">
+          {esEntrada ? '¿A qué evento entras?' : '¿De qué evento sales?'}
+        </p>
+        <p className="text-center text-sm text-neutral-400 mb-5">
+          {esEntrada
+            ? `Hoy estás asignado/a a ${eventosElegir.length} eventos. La salida se registrará en el mismo.`
+            : `Tu entrada no tiene evento y ese día estás asignado/a a ${eventosElegir.length}. Elige en cuál trabajaste.`}
+        </p>
+
+        {error && (
+          <div className="flex items-start gap-2 text-sm text-red-300 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 mb-4 animate-slide-down" role="alert">
+            <CircleAlert size={18} className="shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-3">
+          {eventosElegir.map((ev) => (
+            <button
+              key={ev.id}
+              type="button"
+              onClick={() => marcar(tipoElegir, ev.id)}
+              disabled={enviando || ev.completado}
+              aria-disabled={ev.completado}
+              className="card-hover px-4 py-4 text-left active:scale-[0.98] transition-transform disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100"
+            >
+              <span className="flex items-center gap-2 text-white font-medium text-base">
+                {ev.completado
+                  ? <CircleCheck size={18} className="shrink-0 text-neutral-500" />
+                  : <CalendarDays size={18} className="shrink-0 text-emerald-400" />}
+                {ev.nombre}
+              </span>
+              {ev.empresa_nombre && (
+                <span className="block text-sm text-neutral-400 mt-1 ml-[26px]">{ev.empresa_nombre}</span>
+              )}
+              {ev.completado && (
+                <span className="block text-xs text-neutral-500 mt-1 ml-[26px]">Ya marcaste entrada y salida</span>
+              )}
+            </button>
+          ))}
+        </div>
+        {enviando && (
+          <p className="text-center text-xs text-neutral-500 mt-3" role="status">
+            {servidorLento ? 'El servidor se está iniciando, puede tardar hasta un minuto…' : 'Registrando…'}
+          </p>
+        )}
+      </div>
+    );
+  }
+
   // Paso 2: PIN
   if (seleccionado) {
-    const puedeMarcar = pin.length >= PIN_MIN && !enviando;
+    const puedeMarcar = pin.length === PIN_LARGO && !enviando;
     return contenedor(
       <div className="card w-full max-w-md p-6 animate-slide-up">
         <button onClick={reiniciar} className="btn-ghost btn-sm -ml-2 mb-3">
@@ -293,12 +374,12 @@ const KioscoAsistencia = () => {
 
         <p className="label text-center">Ingresa tu PIN</p>
         <div className="flex justify-center gap-3 mb-4" aria-label={`PIN: ${pin.length} dígitos ingresados`}>
-          {Array.from({ length: PIN_MAX }).map((_, i) => (
+          {Array.from({ length: PIN_LARGO }).map((_, i) => (
             <span
               key={i}
               className={`w-4 h-4 rounded-full border transition-all ${
                 i < pin.length ? 'bg-white border-white scale-110' : 'border-neutral-600'
-              } ${i >= PIN_MIN && i >= pin.length ? 'opacity-40' : ''}`}
+              }`}
             />
           ))}
         </div>

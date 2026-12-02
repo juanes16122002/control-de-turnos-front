@@ -28,7 +28,7 @@ const PinsEmpleados = ({ empleados, onCambio, onError }) => {
   };
 
   const guardar = async (emp) => {
-    if (!/^\d{4,6}$/.test(pin)) return onError('El PIN debe tener entre 4 y 6 dígitos');
+    if (!/^\d{4}$/.test(pin)) return onError('El PIN debe tener 4 dígitos');
     try {
       setGuardando(true);
       await api.put(`/empleados/${emp.id}/pin`, { pin });
@@ -97,7 +97,7 @@ const PinsEmpleados = ({ empleados, onCambio, onError }) => {
                   className="input py-1.5 w-28 font-mono tracking-widest text-center"
                   value={pin}
                   inputMode="numeric"
-                  maxLength={6}
+                  maxLength={4}
                   onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
                   aria-label={`Nuevo PIN para ${emp.nombre}`}
                   autoFocus
