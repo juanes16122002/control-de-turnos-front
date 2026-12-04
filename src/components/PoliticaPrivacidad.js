@@ -79,7 +79,10 @@ const PoliticaPrivacidad = () => (
           <p>
             Puedes pedir en cualquier momento <b>acceso</b> a tus datos, su <b>corrección</b> si están equivocados,
             su <b>eliminación</b> cuando ya no sean necesarios, u <b>oponerte</b> a un uso determinado, conforme a la
-            Ley N° 19.628 sobre protección de la vida privada. Escríbenos a {PRIVACIDAD.contacto}.
+            Ley N° 19.628 sobre protección de la vida privada. Escríbenos a{' '}
+            {PRIVACIDAD.contacto.includes('@')
+              ? <a href={`mailto:${PRIVACIDAD.contacto}`} className="text-white underline underline-offset-2">{PRIVACIDAD.contacto}</a>
+              : PRIVACIDAD.contacto}.
           </p>
           <p>
             Las marcas de asistencia no se borran: si hay un error, se corrigen o anulan dejando constancia,
