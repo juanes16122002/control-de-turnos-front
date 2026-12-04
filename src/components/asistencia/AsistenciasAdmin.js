@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Fingerprint, UserCheck, Clock, ExternalLink, Plus, RefreshCw, FileSpreadsheet, Search,
-  Pencil, Trash2, ArrowRightLeft, LogOut, TriangleAlert, CircleAlert, ChevronLeft, ChevronRight,
-  MessageSquare, KeyRound, ClipboardList, MapPin, QrCode, CalendarRange,
+  Pencil, Ban, ArrowRightLeft, LogOut, TriangleAlert, CircleAlert, ChevronLeft, ChevronRight,
+  MessageSquare, KeyRound, ClipboardList, MapPin, QrCode, CalendarRange, History,
 } from 'lucide-react';
 import api from '../../api';
 import AsistenciaFormModal from './AsistenciaFormModal';
@@ -11,9 +11,12 @@ import ConvertirTurnoModal from './ConvertirTurnoModal';
 import PinsEmpleados from './PinsEmpleados';
 import GeocercaConfig from './GeocercaConfig';
 import QrKioscoModal from './QrKioscoModal';
+import AnularAsistenciaModal from './AnularAsistenciaModal';
+import HistorialAsistenciaModal from './HistorialAsistenciaModal';
 import {
   formatearDuracion, formatearFechaISO, formatearHoraCorta, formatearFechaCorta, horasDesde,
   haceDiasISO, hoyISO, mensajeError, HORAS_ALERTA_ABIERTA, formatearDistancia, urlMapa,
+  esActivo, soloActivos, activosPrimero, nombreConEstado,
 } from '../../helpers/asistencia';
 
 const TABS = [
@@ -52,6 +55,20 @@ const EventoTag = ({ a, className = '' }) => {
       <span className="text-neutral-500 truncate hidden sm:inline">· {a.empresa_nombre}</span>
     </span>
   );
+};
+
+// Estado de una asistencia en el historial
+const EstadoBadge = ({ a, className = '' }) => {
+  if (a.anulada) {
+    return (
+      <span className={`badge bg-red-500/10 text-red-300 border border-red-500/30 ${className}`} title={a.motivo_anulacion || ''}>
+        Anulada
+      </span>
+    );
+  }
+  if (a.turno_id) return <span className={`badge-brand ${className}`}>Turno #{a.turno_id}</span>;
+  if (a.abierta) return <span className={`badge-emerald ${className}`}>En curso</span>;
+  return <span className={`badge bg-neutral-800 text-neutral-300 border border-neutral-700 ${className}`}>Cerrada</span>;
 };
 
 const StatCard = ({ icon: Icon, label, value, color, bg }) => (
@@ -150,6 +167,8 @@ const AsistenciasAdmin = () => {
   const [modalForm, setModalForm] = useState(null); // { asistencia } | { asistencia: null }
   const [modalConvertir, setModalConvertir] = useState(null);
   const [modalQr, setModalQr] = useState(false);
+  const [modalAnular, setModalAnular] = useState(null);
+  const [modalHistorial, setModalHistorial] = useState(null);
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
 
@@ -235,16 +254,6 @@ const AsistenciasAdmin = () => {
     }
   };
 
-  const eliminar = async (a) => {
-    if (!window.confirm(`¿Eliminar la asistencia de ${a.empleado_nombre} del ${formatearFechaISO(a.fecha)}? Esta acción no se puede deshacer.`)) return;
-    try {
-      await api.delete(`/asistencias/${a.id}`);
-      mostrarAviso('Asistencia eliminada');
-      refrescarTodo();
-    } catch (err) {
-      setError(mensajeError(err, 'No se pudo eliminar la asistencia'));
-    }
-  };
 
   const exportarExcel = async () => {
     try {
@@ -301,7 +310,7 @@ const AsistenciasAdmin = () => {
         <StatCard
           icon={KeyRound}
           label="Con PIN de kiosco"
-          value={`${empleados.filter((e) => e.tiene_pin).length} / ${empleados.length}`}
+          value={`${soloActivos(empleados).filter((e) => e.tiene_pin).length} / ${soloActivos(empleados).length}`}
           color="text-white" bg="bg-white/[0.06]"
         />
       </div>
@@ -345,7 +354,7 @@ const AsistenciasAdmin = () => {
       {tab === 'ubicacion' && <GeocercaConfig onError={setError} />}
 
       {tab === 'pins' && (
-        <PinsEmpleados empleados={empleados} onCambio={cargarEmpleados} onError={setError} />
+        <PinsEmpleados empleados={soloActivos(empleados)} onCambio={cargarEmpleados} onError={setError} />
       )}
 
       {tab === 'historial' && (
@@ -363,7 +372,7 @@ const AsistenciasAdmin = () => {
               <label className="label">Técnico</label>
               <select className="select py-1.5 text-xs w-full sm:w-48" value={filtros.empleado_id} onChange={(e) => setFiltros({ ...filtros, empleado_id: e.target.value })}>
                 <option value="">Todos</option>
-                {empleados.map((emp) => <option key={emp.id} value={emp.id}>{emp.nombre}</option>)}
+                {activosPrimero(empleados).map((emp) => <option key={emp.id} value={emp.id}>{nombreConEstado(emp)}</option>)}
               </select>
             </div>
             <div className="col-span-2 sm:col-span-1">
@@ -382,6 +391,7 @@ const AsistenciasAdmin = () => {
                 <option value="">Todas</option>
                 <option value="abiertas">En curso</option>
                 <option value="cerradas">Cerradas</option>
+                <option value="anuladas">Anuladas</option>
               </select>
             </div>
             <button className="btn-primary btn-sm py-2" onClick={() => cargarHistorial(1)} disabled={cargandoHistorial}>
@@ -412,11 +422,7 @@ const AsistenciasAdmin = () => {
                     <p className="text-xs text-neutral-500 mt-0.5">{formatearFechaISO(a.fecha)}</p>
                     <EventoTag a={a} className="mt-1 max-w-full" />
                   </div>
-                  {a.turno_id
-                    ? <span className="badge-brand shrink-0">Turno #{a.turno_id}</span>
-                    : a.abierta
-                      ? <span className="badge-emerald shrink-0">En curso</span>
-                      : <span className="badge bg-neutral-800 text-neutral-300 border border-neutral-700 shrink-0">Cerrada</span>}
+                  <EstadoBadge a={a} className="shrink-0" />
                 </div>
                 <dl className="grid grid-cols-3 gap-2 text-sm">
                   <div>
@@ -440,8 +446,11 @@ const AsistenciasAdmin = () => {
                 {a.observacion && (
                   <p className="text-xs text-neutral-400 flex gap-1.5"><MessageSquare size={13} className="shrink-0 mt-0.5" /> {a.observacion}</p>
                 )}
+                {a.anulada && (
+                  <p className="text-xs text-red-300/90 flex gap-1.5"><Ban size={13} className="shrink-0 mt-0.5" /> Anulada: {a.motivo_anulacion}</p>
+                )}
                 <div className="flex gap-2">
-                  {!a.turno_id && !a.abierta && (
+                  {!a.anulada && !a.turno_id && !a.abierta && (
                     <button className="btn-secondary btn-sm flex-1" onClick={() => setModalConvertir(a)}>
                       <ArrowRightLeft size={14} /> Convertir en turno
                     </button>
@@ -451,14 +460,19 @@ const AsistenciasAdmin = () => {
                       <LogOut size={14} /> Marcar salida
                     </button>
                   )}
-                  {!a.turno_id && (
+                  {!a.anulada && !a.turno_id && (
                     <button className="btn-ghost btn-sm" onClick={() => setModalForm({ asistencia: a })} aria-label={`Corregir asistencia de ${a.empleado_nombre}`}>
                       <Pencil size={16} />
                     </button>
                   )}
-                  <button className="btn-ghost btn-sm text-red-400" onClick={() => eliminar(a)} aria-label={`Eliminar asistencia de ${a.empleado_nombre}`}>
-                    <Trash2 size={16} />
+                  <button className="btn-ghost btn-sm ml-auto" onClick={() => setModalHistorial(a)} aria-label={`Historial de cambios de ${a.empleado_nombre}`}>
+                    <History size={16} />
                   </button>
+                  {!a.anulada && !a.turno_id && (
+                    <button className="btn-ghost btn-sm text-red-400" onClick={() => setModalAnular(a)} aria-label={`Anular asistencia de ${a.empleado_nombre}`}>
+                      <Ban size={16} />
+                    </button>
+                  )}
                 </div>
               </li>
             ))}
@@ -487,7 +501,7 @@ const AsistenciasAdmin = () => {
                   <tr><td colSpan={8} className="px-4 py-10 text-center text-neutral-500">No hay asistencias para estos filtros</td></tr>
                 )}
                 {historial.data.map((a) => (
-                  <tr key={a.id} className="hover:bg-neutral-800/20">
+                  <tr key={a.id} className={`hover:bg-neutral-800/20 ${a.anulada ? 'opacity-60' : ''}`}>
                     <td className="px-4 py-3 text-neutral-300 whitespace-nowrap">{formatearFechaISO(a.fecha)}</td>
                     <td className="px-4 py-3 text-white">
                       {a.empleado_nombre}
@@ -518,15 +532,11 @@ const AsistenciasAdmin = () => {
                       <Clock size={13} className="inline mr-1 text-neutral-500" />{formatearDuracion(a.horas)}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      {a.turno_id
-                        ? <span className="badge-brand">Turno #{a.turno_id}</span>
-                        : a.abierta
-                          ? <span className="badge-emerald">En curso</span>
-                          : <span className="badge bg-neutral-800 text-neutral-300 border border-neutral-700">Cerrada</span>}
+                      <EstadoBadge a={a} />
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
-                        {!a.turno_id && !a.abierta && (
+                        {!a.anulada && !a.turno_id && !a.abierta && (
                           <button className="btn-ghost btn-xs text-white" onClick={() => setModalConvertir(a)} title="Convertir en turno">
                             <ArrowRightLeft size={14} /> Turno
                           </button>
@@ -534,10 +544,13 @@ const AsistenciasAdmin = () => {
                         {a.abierta && (
                           <button className="btn-ghost btn-xs" onClick={() => cerrarAhora(a)} title="Marcar salida ahora"><LogOut size={14} /></button>
                         )}
-                        {!a.turno_id && (
+                        {!a.anulada && !a.turno_id && (
                           <button className="btn-ghost btn-xs" onClick={() => setModalForm({ asistencia: a })} title="Corregir"><Pencil size={14} /></button>
                         )}
-                        <button className="btn-ghost btn-xs text-red-400 hover:text-red-300" onClick={() => eliminar(a)} title="Eliminar"><Trash2 size={14} /></button>
+                        <button className="btn-ghost btn-xs" onClick={() => setModalHistorial(a)} title="Historial de cambios"><History size={14} /></button>
+                        {!a.anulada && !a.turno_id && (
+                          <button className="btn-ghost btn-xs text-red-400 hover:text-red-300" onClick={() => setModalAnular(a)} title="Anular"><Ban size={14} /></button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -563,7 +576,8 @@ const AsistenciasAdmin = () => {
       {modalForm && (
         <AsistenciaFormModal
           asistencia={modalForm.asistencia}
-          empleados={empleados}
+          // Al editar se mantiene el técnico de la asistencia aunque esté desactivado
+          empleados={empleados.filter((e) => esActivo(e) || e.id === modalForm.asistencia?.empleado_id)}
           eventos={eventos}
           onTecnicoCreado={(tec) => setEmpleados((prev) => [...prev, tec].sort((a, b) => a.nombre.localeCompare(b.nombre)))}
           onClose={() => setModalForm(null)}
@@ -575,6 +589,18 @@ const AsistenciasAdmin = () => {
         />
       )}
       {modalQr && <QrKioscoModal onClose={() => setModalQr(false)} />}
+      {modalAnular && (
+        <AnularAsistenciaModal
+          asistencia={modalAnular}
+          onClose={() => setModalAnular(null)}
+          onAnulada={() => {
+            mostrarAviso(`Asistencia de ${modalAnular.empleado_nombre} anulada. Queda en el historial.`);
+            setModalAnular(null);
+            refrescarTodo();
+          }}
+        />
+      )}
+      {modalHistorial && <HistorialAsistenciaModal asistencia={modalHistorial} onClose={() => setModalHistorial(null)} />}
       {modalConvertir && (
         <ConvertirTurnoModal
           asistencia={modalConvertir}

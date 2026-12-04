@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Fingerprint, Search, ArrowLeft, Delete, LogIn, LogOut, CircleCheck, CircleAlert, RefreshCw, MapPin, LoaderCircle,
-  CalendarDays,
+  Fingerprint, UserRound, ArrowLeft, ArrowRight, Delete, LogIn, LogOut, CircleCheck, CircleAlert, RefreshCw, MapPin, LoaderCircle,
+  CalendarDays, ShieldCheck, ListChecks, Receipt,
 } from 'lucide-react';
 import kioscoApi from '../../kioscoApi';
 import BrandLogo from '../BrandLogo';
+import MisMarcas, { mesActualChile } from './MisMarcas';
 import {
   formatearDuracion, formatearHoraCorta, mensajeError, obtenerUbicacion, formatearDistancia,
 } from '../../helpers/asistencia';
@@ -13,7 +14,10 @@ import {
 const PIN_LARGO = 4;
 const SEGUNDOS_RESULTADO = 6;
 const SEGUNDOS_INACTIVIDAD = 30;
-const REFRESCO_EMPLEADOS_MS = 5 * 60 * 1000;
+// En "Mis marcas" se lee más: más margen antes de volver al inicio (kiosco compartido)
+const SEGUNDOS_INACTIVIDAD_MIS_MARCAS = 90;
+const REFRESCO_CONFIG_MS = 5 * 60 * 1000;
+const NOMBRE_MIN = 2;
 // Una ubicación más antigua que esto se vuelve a pedir antes de marcar
 const MAX_EDAD_UBICACION_MS = 60 * 1000;
 const GEO_INICIAL = { estado: 'inactivo', pos: null, mensaje: '' };
@@ -36,14 +40,28 @@ const Reloj = () => {
   );
 };
 
+// Aviso breve de privacidad: qué se registra al marcar, con enlace al aviso completo
+const AvisoPrivacidad = ({ geocercaActiva }) => (
+  <p className="flex items-start justify-center gap-1.5 text-xs text-neutral-500 text-center max-w-md mx-auto">
+    <ShieldCheck size={13} className="shrink-0 mt-0.5" />
+    <span>
+      Al marcar se registra tu nombre y la hora de entrada o salida
+      {geocercaActiva && <>, y la ubicación de tu celular <b className="font-medium text-neutral-400">solo en ese momento</b>, para verificar que estás en el local</>}.{' '}
+      <a href="/privacidad" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-white">
+        Aviso de privacidad
+      </a>
+    </span>
+  </p>
+);
+
 const TECLAS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'limpiar', '0', 'borrar'];
 
 const KioscoAsistencia = () => {
-  const [empleados, setEmpleados] = useState([]);
-  const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState('');
-  const [busqueda, setBusqueda] = useState('');
+  // Nombre que escribe el técnico (no hay lista pública de técnicos)
+  const [nombre, setNombre] = useState('');
 
+  // { nombre: lo escrito } y, cuando el servidor lo identifica, nombreReal
   const [seleccionado, setSeleccionado] = useState(null);
   const [pin, setPin] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -55,43 +73,36 @@ const KioscoAsistencia = () => {
   const [cuentaAtras, setCuentaAtras] = useState(SEGUNDOS_RESULTADO);
   const [geocercaActiva, setGeocercaActiva] = useState(false);
   const [geo, setGeo] = useState(GEO_INICIAL);
+  // "Mis marcas": null = pantalla cerrada; si no, { mes, datos, cargando, error, descargando }
+  const [misMarcas, setMisMarcas] = useState(null);
   // El servidor tarda en responder (p. ej. despertando en el plan gratuito)
   const [servidorLento, setServidorLento] = useState(false);
 
   const ultimaActividad = useRef(Date.now());
   const registrarActividad = () => { ultimaActividad.current = Date.now(); };
 
-  const cargarEmpleados = useCallback(async () => {
-    const aviso = setTimeout(() => setServidorLento(true), 4000);
+  const cargarConfig = useCallback(async () => {
     try {
       setErrorCarga('');
-      const [resEmp, resConfig] = await Promise.all([
-        kioscoApi.get('/kiosco/empleados'),
-        kioscoApi.get('/kiosco/config'),
-      ]);
-      setEmpleados(resEmp.data);
-      setGeocercaActiva(!!resConfig.data.geocerca_activa);
+      const res = await kioscoApi.get('/kiosco/config');
+      setGeocercaActiva(!!res.data.geocerca_activa);
     } catch (err) {
       setErrorCarga('No se pudo conectar con el servidor. Reintentando…');
-    } finally {
-      clearTimeout(aviso);
-      setServidorLento(false);
-      setCargando(false);
     }
   }, []);
 
   useEffect(() => {
-    cargarEmpleados();
-    const t = setInterval(cargarEmpleados, REFRESCO_EMPLEADOS_MS);
+    cargarConfig();
+    const t = setInterval(cargarConfig, REFRESCO_CONFIG_MS);
     return () => clearInterval(t);
-  }, [cargarEmpleados]);
+  }, [cargarConfig]);
 
   // Reintento rápido si falló la conexión
   useEffect(() => {
     if (!errorCarga) return undefined;
-    const t = setTimeout(cargarEmpleados, 10000);
+    const t = setTimeout(cargarConfig, 10000);
     return () => clearTimeout(t);
-  }, [errorCarga, cargarEmpleados]);
+  }, [errorCarga, cargarConfig]);
 
   const reiniciar = useCallback(() => {
     setSeleccionado(null);
@@ -99,7 +110,8 @@ const KioscoAsistencia = () => {
     setError('');
     setResultado(null);
     setEventosElegir(null);
-    setBusqueda('');
+    setMisMarcas(null);
+    setNombre('');
     setGeo(GEO_INICIAL);
   }, []);
 
@@ -123,11 +135,12 @@ const KioscoAsistencia = () => {
   // Volver al inicio si alguien deja el PIN a medio escribir
   useEffect(() => {
     if (!seleccionado || resultado) return undefined;
+    const limite = (misMarcas ? SEGUNDOS_INACTIVIDAD_MIS_MARCAS : SEGUNDOS_INACTIVIDAD) * 1000;
     const t = setInterval(() => {
-      if (Date.now() - ultimaActividad.current > SEGUNDOS_INACTIVIDAD * 1000) reiniciar();
+      if (Date.now() - ultimaActividad.current > limite) reiniciar();
     }, 1000);
     return () => clearInterval(t);
-  }, [seleccionado, resultado, reiniciar]);
+  }, [seleccionado, resultado, misMarcas, reiniciar]);
 
   // Cuenta regresiva de la pantalla de resultado
   useEffect(() => {
@@ -172,9 +185,10 @@ const KioscoAsistencia = () => {
       }
       const aviso = setTimeout(() => setServidorLento(true), 4000);
       const res = await kioscoApi.post('/kiosco/marcar', {
-        empleado_id: seleccionado.id, pin, tipo, ubicacion, evento_id: eventoId,
+        nombre: seleccionado.nombre, pin, tipo, ubicacion, evento_id: eventoId,
       }).finally(() => { clearTimeout(aviso); setServidorLento(false); });
       if (res.data.requiere_evento) {
+        setSeleccionado((s) => ({ ...s, nombreReal: res.data.empleado?.nombre }));
         setTipoElegir(tipo);
         setEventosElegir(res.data.eventos);
         return;
@@ -192,10 +206,61 @@ const KioscoAsistencia = () => {
     }
   }, [seleccionado, pin, enviando, geocercaActiva, geo.pos, solicitarUbicacion]);
 
+  // Mis marcas del mes `mes`, con el nombre y PIN ya escritos
+  const verMisMarcas = useCallback(async (mes = mesActualChile()) => {
+    if (!seleccionado || pin.length !== PIN_LARGO) return;
+    registrarActividad();
+    setError('');
+    setMisMarcas((m) => ({ datos: m?.datos, mes, cargando: true, error: '' }));
+    try {
+      const res = await kioscoApi.post('/kiosco/mis-marcas', { nombre: seleccionado.nombre, pin, mes });
+      registrarActividad();
+      setMisMarcas({ mes, datos: res.data, cargando: false, error: '' });
+    } catch (err) {
+      const msg = mensajeError(err, !err.response ? 'Sin conexión con el servidor. Intenta de nuevo.' : 'No se pudieron cargar tus marcas.');
+      // Nombre o PIN incorrectos (o bloqueo): de vuelta al PIN, como al marcar
+      if ([401, 429].includes(err.response?.status)) {
+        setMisMarcas(null);
+        setError(msg);
+        setPin('');
+      } else {
+        setMisMarcas((m) => ({ ...m, cargando: false, error: msg }));
+      }
+    }
+  }, [seleccionado, pin]);
+
+  const descargarMisMarcas = useCallback(async () => {
+    if (!misMarcas) return;
+    registrarActividad();
+    setMisMarcas((m) => ({ ...m, descargando: true, error: '' }));
+    try {
+      const res = await kioscoApi.post('/kiosco/mis-marcas/pdf',
+        { nombre: seleccionado.nombre, pin, mes: misMarcas.mes }, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mis_marcas_${misMarcas.mes}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      setMisMarcas((m) => ({ ...m, descargando: false }));
+    } catch (err) {
+      // Con responseType blob, el error del servidor también llega como Blob
+      let msg = 'No se pudo descargar el PDF.';
+      try { msg = JSON.parse(await err.response.data.text()).error || msg; } catch (e) { /* sin detalle */ }
+      setMisMarcas((m) => ({ ...m, descargando: false, error: msg }));
+    }
+  }, [misMarcas, seleccionado, pin]);
+
   // Teclado físico: dígitos, Backspace, Escape
   useEffect(() => {
     if (!seleccionado || resultado) return undefined;
     const onKey = (e) => {
+      if (misMarcas) {
+        if (e.key === 'Escape') { registrarActividad(); setMisMarcas(null); }
+        return;
+      }
       if (eventosElegir) {
         if (e.key === 'Escape') { registrarActividad(); setEventosElegir(null); }
         return;
@@ -206,14 +271,15 @@ const KioscoAsistencia = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [seleccionado, resultado, eventosElegir, pulsarTecla, reiniciar]);
+  }, [seleccionado, resultado, eventosElegir, misMarcas, pulsarTecla, reiniciar]);
 
-  const filtrados = useMemo(() => {
-    const q = busqueda.trim().toLocaleLowerCase('es');
-    if (!q) return empleados;
-    const norm = (s) => s.toLocaleLowerCase('es').normalize('NFD').replace(/[̀-ͯ]/g, '');
-    return empleados.filter((e) => norm(e.nombre).includes(norm(q)));
-  }, [empleados, busqueda]);
+  const continuar = (e) => {
+    e.preventDefault();
+    const limpio = nombre.trim().replace(/\s+/g, ' ');
+    if (limpio.length < NOMBRE_MIN) return;
+    registrarActividad();
+    setSeleccionado({ nombre: limpio });
+  };
 
   // ---------------- Render ----------------
 
@@ -260,6 +326,15 @@ const KioscoAsistencia = () => {
             <span className="block text-xs mt-1">Entrada a las {formatearHoraCorta(a.entrada)}</span>
           </p>
         )}
+        {(esEntrada ? a.codigo_entrada : a.codigo_salida) && (
+          <div className="mt-4 rounded-xl border border-neutral-800 bg-neutral-900/50 px-4 py-2.5">
+            <p className="flex items-center justify-center gap-1.5 text-xs text-neutral-400">
+              <Receipt size={13} /> Comprobante N.º {a.id}
+            </p>
+            <p className="font-mono text-lg text-white tracking-widest">{esEntrada ? a.codigo_entrada : a.codigo_salida}</p>
+            <p className="text-[11px] text-neutral-500">Puedes verlo después en «Mis marcas»</p>
+          </div>
+        )}
         {(() => {
           const u = esEntrada ? a.ubicacion_entrada : a.ubicacion_salida;
           return u?.distancia_m != null && (
@@ -275,6 +350,23 @@ const KioscoAsistencia = () => {
     );
   }
 
+  // Mis marcas: el técnico revisa sus registros del mes
+  if (seleccionado && misMarcas) {
+    return contenedor(
+      <MisMarcas
+        nombre={seleccionado.nombre}
+        datos={misMarcas.datos}
+        mes={misMarcas.mes}
+        cargando={misMarcas.cargando}
+        error={misMarcas.error}
+        descargando={misMarcas.descargando}
+        onMes={(mes) => verMisMarcas(mes)}
+        onDescargar={descargarMisMarcas}
+        onVolver={() => { registrarActividad(); setMisMarcas(null); }}
+      />
+    );
+  }
+
   // Paso 2b: el técnico tiene varios eventos ese día y elige a cuál corresponde la marca
   if (seleccionado && eventosElegir) {
     const esEntrada = tipoElegir === 'entrada';
@@ -287,7 +379,7 @@ const KioscoAsistencia = () => {
         >
           <ArrowLeft size={16} /> Volver
         </button>
-        <p className="text-center text-neutral-400 text-sm">{seleccionado.nombre}</p>
+        <p className="text-center text-neutral-400 text-sm">{seleccionado.nombreReal || seleccionado.nombre}</p>
         <p className="text-center font-display text-2xl font-normal tracking-wide text-white mb-1">
           {esEntrada ? '¿A qué evento entras?' : '¿De qué evento sales?'}
         </p>
@@ -343,8 +435,11 @@ const KioscoAsistencia = () => {
     const puedeMarcar = pin.length === PIN_LARGO && !enviando;
     return contenedor(
       <div className="card w-full max-w-md p-6 animate-slide-up">
-        <button onClick={reiniciar} className="btn-ghost btn-sm -ml-2 mb-3">
-          <ArrowLeft size={16} /> Cambiar persona
+        <button
+          onClick={() => { const n = seleccionado.nombre; reiniciar(); setNombre(n); registrarActividad(); }}
+          className="btn-ghost btn-sm -ml-2 mb-3"
+        >
+          <ArrowLeft size={16} /> Cambiar nombre
         </button>
         <p className="text-center text-neutral-400 text-sm">Hola,</p>
         <p className={`text-center font-display text-2xl font-normal tracking-wide text-white ${geocercaActiva ? 'mb-2' : 'mb-5'}`}>{seleccionado.nombre}</p>
@@ -369,6 +464,12 @@ const KioscoAsistencia = () => {
                 </button>
               </span>
             )}
+          </div>
+        )}
+
+        {geocercaActiva && (
+          <div className="mb-4 -mt-2">
+            <AvisoPrivacidad geocercaActiva />
           </div>
         )}
 
@@ -422,6 +523,9 @@ const KioscoAsistencia = () => {
             <LogOut size={20} /> Salida
           </button>
         </div>
+        <button type="button" onClick={() => verMisMarcas()} disabled={!puedeMarcar} className="btn-ghost w-full py-3 mt-3 text-sm">
+          <ListChecks size={18} /> Ver mis marcas
+        </button>
         {enviando && (
           <p className="text-center text-xs text-neutral-500 mt-3" role="status">
             {servidorLento ? 'El servidor se está iniciando, puede tardar hasta un minuto…' : 'Registrando…'}
@@ -431,54 +535,44 @@ const KioscoAsistencia = () => {
     );
   }
 
-  // Paso 1: elegir empleado
+  // Paso 1: el técnico escribe su nombre (no se muestra la lista de técnicos)
   return contenedor(
     <div className="w-full animate-fade-in">
       {errorCarga && (
-        <div className="flex items-center justify-center gap-2 text-sm text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-3 mb-4">
+        <div className="flex items-center justify-center gap-2 text-sm text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-3 mb-4 max-w-md mx-auto">
           <RefreshCw size={16} className="animate-spin" /> {errorCarga}
         </div>
       )}
-      <div className="relative mb-4 max-w-md mx-auto">
-        <Search className="w-5 h-5 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          type="search"
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Busca tu nombre"
-          className="input pl-11 py-3 text-base"
-          aria-label="Buscar técnico"
-        />
+      <form onSubmit={continuar} className="card w-full max-w-md mx-auto p-6">
+        <label htmlFor="kiosco-nombre" className="label">Escribe tu nombre y apellido</label>
+        <div className="relative mb-4">
+          <UserRound className="w-5 h-5 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            id="kiosco-nombre"
+            type="text"
+            value={nombre}
+            onChange={(e) => { registrarActividad(); setNombre(e.target.value); }}
+            placeholder="Ej.: Juan Pérez"
+            className="input pl-11 py-3 text-base"
+            // Kiosco compartido: que el navegador no recuerde ni sugiera nombres
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="words"
+            spellCheck={false}
+            maxLength={120}
+            autoFocus
+          />
+        </div>
+        <button type="submit" disabled={nombre.trim().length < NOMBRE_MIN} className="btn-primary w-full py-3 text-base">
+          Continuar <ArrowRight size={18} />
+        </button>
+        <p className="text-xs text-neutral-500 text-center mt-3">
+          Escríbelo como lo registró el administrador. No importan las mayúsculas ni las tildes.
+        </p>
+      </form>
+      <div className="mt-6">
+        <AvisoPrivacidad geocercaActiva={geocercaActiva} />
       </div>
-
-      {cargando && servidorLento && (
-        <p className="text-center text-sm text-neutral-400 mb-4 flex items-center justify-center gap-2" role="status">
-          <RefreshCw size={14} className="animate-spin" /> Iniciando el servidor, puede tardar hasta un minuto…
-        </p>
-      )}
-      {cargando ? (
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-          {[1, 2, 3, 4, 5, 6].map((i) => <div key={i} className="skeleton h-16 rounded-2xl" />)}
-        </div>
-      ) : filtrados.length === 0 ? (
-        <p className="text-center text-neutral-500 py-10">
-          {empleados.length === 0
-            ? 'Aún no hay técnicos habilitados. El administrador debe asignar un PIN a cada técnico.'
-            : 'No se encontró ese nombre.'}
-        </p>
-      ) : (
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3 max-h-[55vh] overflow-y-auto pr-1">
-          {filtrados.map((emp) => (
-            <button
-              key={emp.id}
-              onClick={() => { registrarActividad(); setSeleccionado(emp); }}
-              className="card-hover px-4 py-5 text-left text-white font-medium text-base active:scale-[0.98] transition-transform"
-            >
-              {emp.nombre}
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 };

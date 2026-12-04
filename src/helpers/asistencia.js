@@ -110,3 +110,12 @@ export function formatearDistancia(m) {
 export function urlMapa(lat, lng) {
   return `https://www.google.com/maps?q=${lat},${lng}`;
 }
+
+// --- Técnicos activos / desactivados ---
+// Un técnico desactivado conserva sus registros: sigue en filtros e historiales, pero no se
+// ofrece para asignar eventos, PIN ni asistencias nuevas.
+export const esActivo = (emp) => emp?.activo !== false;
+export const soloActivos = (lista) => lista.filter(esActivo);
+export const nombreConEstado = (emp) => (esActivo(emp) ? emp.nombre : `${emp.nombre} (inactivo)`);
+// Activos primero; dentro de cada grupo, el orden recibido
+export const activosPrimero = (lista) => [...soloActivos(lista), ...lista.filter((e) => !esActivo(e))];
