@@ -12,7 +12,11 @@ const Login = () => {
   const [showPass, setShowPass] = useState(false);
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const sesionExpirada = params.get('motivo') === 'expirada';
+  const motivo = params.get('motivo');
+  const AVISOS = {
+    expirada: 'Tu sesión expiró. Inicia sesión nuevamente.',
+    contrasena: 'Contraseña cambiada. Inicia sesión con la nueva.',
+  };
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -29,7 +33,9 @@ const Login = () => {
         navigate('/home');
       }
     } catch (err) {
-      setError('Usuario o contraseña incorrectos');
+      setError(err.response?.status === 429
+        ? (err.response.data?.error || 'Demasiados intentos. Intenta de nuevo más tarde.')
+        : 'Usuario o contraseña incorrectos');
     } finally {
       setCargando(false);
     }
@@ -48,9 +54,9 @@ const Login = () => {
         </div>
 
         <div className="glass rounded-xl p-8 shadow-2xl shadow-black/60 animate-slide-up">
-          {sesionExpirada && !error && (
+          {AVISOS[motivo] && !error && (
             <div className="text-sm text-neutral-300 bg-white/[0.04] border border-white/10 rounded-lg px-4 py-2.5 mb-5" role="status">
-              Tu sesión expiró. Inicia sesión nuevamente.
+              {AVISOS[motivo]}
             </div>
           )}
           <form onSubmit={handleLogin} className="space-y-5">
