@@ -10,7 +10,7 @@ const PRIVACIDAD = {
   rut: '77.886.923-3',
   domicilio: 'Av. Independencia N°565, Local CE01, Mall Barrio Independencia, comuna de Independencia, Santiago',
   // OBLIGATORIO. Dónde escribir para pedir acceso, corrección o eliminación de datos
-  contacto: '[correo o teléfono de contacto para temas de privacidad]',
+  contacto: 'contacto@baselvenue.cl',
   // OBLIGATORIO. Cuánto tiempo se guardan las asistencias (incluida la ubicación) y los turnos
   conservacion: 'Mientras prestes servicios y luego el plazo que exige la ley tributaria para respaldar los pagos',
   // Fecha de la última actualización del aviso (AAAA-MM-DD)
