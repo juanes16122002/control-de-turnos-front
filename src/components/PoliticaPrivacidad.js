@@ -64,7 +64,7 @@ const PoliticaPrivacidad = () => (
 
         <Seccion titulo="4. Quién puede verlos">
           <p>
-            Solo la administración, con usuario y contraseña. Los datos se alojan en proveedores tecnológicos que
+            Solo las personas de la administración, cada una con su propia cuenta; los cambios a tus registros quedan a nombre de quien los hizo. Los datos se alojan en proveedores tecnológicos que
             los guardan por cuenta del responsable: Vercel (aplicación web), Render (servidor), Supabase (base de
             datos) y GitHub (copias de seguridad diarias, cifradas, que se conservan 30 días). Estos servicios
             están <b>fuera de Chile</b>, principalmente en Estados Unidos.

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Building2, CalendarPlus, CalendarRange, ClipboardList, HardHat, LogOut, LayoutDashboard, Fingerprint, Menu, X } from 'lucide-react';
+import { Building2, CalendarPlus, CalendarRange, ClipboardList, HardHat, LogOut, LayoutDashboard, Fingerprint, Menu, UserCog, X } from 'lucide-react';
 
 import Login from './components/Login';
 import Home from './Home';
@@ -11,10 +11,12 @@ import AsistenciasAdmin from './components/asistencia/AsistenciasAdmin';
 import EventosAdmin from './components/eventos/EventosAdmin';
 import EmpresasAdmin from './components/empresas/EmpresasAdmin';
 import TecnicosAdmin from './components/tecnicos/TecnicosAdmin';
+import CuentasAdmin from './components/cuentas/CuentasAdmin';
 import KioscoAsistencia from './components/asistencia/KioscoAsistencia';
 import PoliticaPrivacidad from './components/PoliticaPrivacidad';
 import BrandLogo from './components/BrandLogo';
 import api from './api';
+import { adminActual } from './helpers/sesion';
 
 const navItems = [
   { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -24,6 +26,7 @@ const navItems = [
   { path: '/tecnicos', label: 'Técnicos', icon: HardHat },
   { path: '/empresas', label: 'Empresas', icon: Building2 },
   { path: '/asistencias', label: 'Asistencia', icon: Fingerprint },
+  { path: '/cuentas', label: 'Cuentas', icon: UserCog },
 ];
 
 const MEDIA_ESCRITORIO = '(min-width: 1024px)';
@@ -47,6 +50,7 @@ const Sidebar = ({ abierto, onCerrar, esEscritorio }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const primerEnlace = useRef(null);
+  const yo = adminActual();
 
   // Al abrir en celular, el foco va al menú (accesibilidad con lector de pantalla/teclado)
   useEffect(() => {
@@ -121,6 +125,17 @@ const Sidebar = ({ abierto, onCerrar, esEscritorio }) => {
       </nav>
 
       <div className="p-3 border-t border-neutral-800/50">
+        {yo && (
+          <button
+            type="button"
+            onClick={() => navigate('/cuentas')}
+            className="w-full text-left px-3.5 py-2 mb-1 rounded-lg hover:bg-white/[0.03] transition-colors"
+            title="Mi cuenta"
+          >
+            <span className="block text-xs text-neutral-500">Sesión de</span>
+            <span className="block text-sm text-neutral-200 truncate">{yo.nombre}</span>
+          </button>
+        )}
         <button
           onClick={handleLogout}
           className="w-full flex items-center gap-3 px-3.5 py-3 lg:py-2.5 rounded-lg text-sm font-medium text-neutral-500 hover:text-red-400 hover:bg-red-500/5 transition-all duration-200"
@@ -222,6 +237,7 @@ const App = () => (
         <Route path="/empresas" element={<EmpresasAdmin />} />
         <Route path="/tecnicos" element={<TecnicosAdmin />} />
         <Route path="/asistencias" element={<AsistenciasAdmin />} />
+        <Route path="/cuentas" element={<CuentasAdmin />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/login" replace />} />
