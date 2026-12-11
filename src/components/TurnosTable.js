@@ -3,7 +3,7 @@ import {
   calcularValoresTurno,
   formatearMoneda,
 } from '../helpers/horas';
-import { Pencil, Trash2, TableIcon, Copy } from 'lucide-react';
+import { Pencil, Trash2, TableIcon, Copy, UserPlus } from 'lucide-react';
 
 const TurnosTable = ({
   turnos,
@@ -12,6 +12,7 @@ const TurnosTable = ({
   onEliminarTurno,
   onEditarTurno,
   onDuplicarTurno,
+  onCopiarTurno,
 }) => {
   const totales = turnos.reduce(
     (acc, t) => {
@@ -72,6 +73,16 @@ const TurnosTable = ({
                     {onDuplicarTurno && (
                       <button type="button" onClick={() => onDuplicarTurno(turno.id)} className="btn-secondary btn-sm flex-1">
                         <Copy size={14} /> Duplicar
+                      </button>
+                    )}
+                    {onCopiarTurno && (
+                      <button
+                        type="button"
+                        onClick={() => onCopiarTurno(turno)}
+                        className="btn-secondary btn-sm flex-1"
+                        aria-label={`Copiar turno del ${turno.fecha || ''} a otro técnico`}
+                      >
+                        <UserPlus size={14} /> Copiar
                       </button>
                     )}
                     <button
@@ -182,6 +193,16 @@ const TurnosTable = ({
                             aria-label="Duplicar turno"
                           >
                             <Copy size={12} />
+                          </button>
+                        )}
+                        {onCopiarTurno && (
+                          <button
+                            type="button"
+                            onClick={() => onCopiarTurno(turno)}
+                            className="btn-ghost btn-xs text-neutral-300"
+                            aria-label="Copiar turno a otro técnico"
+                          >
+                            <UserPlus size={12} />
                           </button>
                         )}
                         <button

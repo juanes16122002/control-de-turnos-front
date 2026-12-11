@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from './api';
-import { mensajeError } from './helpers/asistencia';
+import { mensajeError, formatearFechaISO } from './helpers/asistencia';
 
 import EmpleadosSidebar from './components/EmpleadosSidebar';
 import TurnoFiltersBar from './components/TurnoFiltersBar';
 import TurnoForm from './components/TurnoForm';
 import TurnosTable from './components/TurnosTable';
-import { AlertCircle, CalendarDays } from 'lucide-react';
+import CopiarTurnoModal from './components/CopiarTurnoModal';
+import { AlertCircle, AlertTriangle, CalendarDays, CheckCircle2 } from 'lucide-react';
 
 const Home = () => {
   // "Turnos" desde la sección Técnicos llega con ?tecnico=ID: se abre con ese técnico seleccionado
@@ -55,8 +56,13 @@ const Home = () => {
   const [fechaHastaExport, setFechaHastaExport] = useState('');
 
   const [error, setError] = useState('');
+  const [exito, setExito] = useState('');
+  const [aviso, setAviso] = useState('');
 
   const [turnoEditando, setTurnoEditando] = useState(null);
+  const [turnoCopiando, setTurnoCopiando] = useState(null);
+  const [copiandoTurno, setCopiandoTurno] = useState(false);
+  const [errorCopiar, setErrorCopiar] = useState('');
 
   // Carga inicial
   useEffect(() => {
@@ -92,28 +98,30 @@ const Home = () => {
     fetchEmpresas();
   }, []);
 
+  const cargarTurnos = async () => {
+    if (!empleadoSeleccionado) {
+      setTurnos([]);
+      return;
+    }
+    try {
+      setCargandoTurnos(true);
+      setError('');
+      const [anio, mes] = mesSeleccionado.split('-');
+      const params = { anio, mes };
+      if (empresaFiltro) params.empresa_id = empresaFiltro;
+      const res = await api.get(`/empleados/${empleadoSeleccionado.id}/turnos`, { params });
+      setTurnos(res.data);
+    } catch (err) {
+      console.error(err);
+      setError('No se pudieron cargar los turnos del técnico');
+    } finally {
+      setCargandoTurnos(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchTurnos = async () => {
-      if (!empleadoSeleccionado) {
-        setTurnos([]);
-        return;
-      }
-      try {
-        setCargandoTurnos(true);
-        setError('');
-        const [anio, mes] = mesSeleccionado.split('-');
-        const params = { anio, mes };
-        if (empresaFiltro) params.empresa_id = empresaFiltro;
-        const res = await api.get(`/empleados/${empleadoSeleccionado.id}/turnos`, { params });
-        setTurnos(res.data);
-      } catch (err) {
-        console.error(err);
-        setError('No se pudieron cargar los turnos del técnico');
-      } finally {
-        setCargandoTurnos(false);
-      }
-    };
-    fetchTurnos();
+    cargarTurnos();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [empleadoSeleccionado, mesSeleccionado, empresaFiltro]);
 
   // Handlers empleados
@@ -240,6 +248,42 @@ const Home = () => {
     }
   };
 
+  const handleCopiarTurno = async ({ empleado_ids, fecha }) => {
+    if (!turnoCopiando) return;
+    try {
+      setCopiandoTurno(true);
+      setErrorCopiar('');
+      const res = await api.post(`/turnos/${turnoCopiando.id}/copiar`, { empleado_ids, fecha });
+      const { creados = [], omitidos = [] } = res.data || {};
+      setTurnoCopiando(null);
+
+      const sufijoFecha = fecha ? ` para el ${formatearFechaISO(fecha)}` : '';
+      if (creados.length > 0) {
+        const nombres = creados.map((c) => c.empleado_nombre).filter(Boolean).join(', ');
+        setExito(
+          `Turno copiado a ${creados.length} técnico${creados.length !== 1 ? 's' : ''}${nombres ? `: ${nombres}` : ''}${sufijoFecha}.`
+        );
+      } else {
+        setExito('');
+      }
+
+      setAviso(
+        omitidos.length > 0
+          ? `No se copió a ${omitidos.map((o) => o.empleado_nombre).join(', ')}: ya tiene${omitidos.length !== 1 ? 'n' : ''} un turno idéntico en esa fecha.`
+          : ''
+      );
+
+      if (empleadoSeleccionado && creados.some((c) => Number(c.empleado_id) === empleadoSeleccionado.id)) {
+        await cargarTurnos();
+      }
+    } catch (err) {
+      console.error(err);
+      setErrorCopiar(mensajeError(err, 'No se pudo copiar el turno'));
+    } finally {
+      setCopiandoTurno(false);
+    }
+  };
+
   // Export
   const validarRangoExport = () => {
     if ((fechaDesdeExport && !fechaHastaExport) || (!fechaDesdeExport && fechaHastaExport)) {
@@ -319,7 +363,7 @@ const Home = () => {
         setNuevoNombre={setNuevoNombre}
         cargandoNuevo={cargandoNuevo}
         onCrearEmpleado={handleCrearEmpleado}
-        onSelectEmpleado={setEmpleadoSeleccionado}
+        onSelectEmpleado={(emp) => { setEmpleadoSeleccionado(emp); setExito(''); setAviso(''); }}
       />
 
       <main className="flex-1 min-w-0 p-4 sm:p-6">
@@ -357,6 +401,8 @@ const Home = () => {
               setMostrandoFormTurno(true);
               setEmpresaTurno(empresaFiltro || '');
               setTurnoEditando(null);
+              setExito('');
+              setAviso('');
             }}
             onExportExcel={handleExportExcel}
             onExportPDF={handleExportPDF}
@@ -386,6 +432,20 @@ const Home = () => {
             />
           )}
 
+          {exito && (
+            <div className="flex items-center gap-2 text-sm text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-4 py-3 animate-slide-down">
+              <CheckCircle2 size={16} />
+              {exito}
+            </div>
+          )}
+
+          {aviso && (
+            <div className="flex items-center gap-2 text-sm text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-3 animate-slide-down">
+              <AlertTriangle size={16} />
+              {aviso}
+            </div>
+          )}
+
           {error && (
             <div className="flex items-center gap-2 text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 animate-slide-down">
               <AlertCircle size={16} />
@@ -400,7 +460,20 @@ const Home = () => {
             onEliminarTurno={handleEliminarTurno}
             onEditarTurno={handleEditarTurnoClick}
             onDuplicarTurno={handleDuplicarTurno}
+            onCopiarTurno={(turno) => { setErrorCopiar(''); setExito(''); setAviso(''); setTurnoCopiando(turno); }}
           />
+
+          {turnoCopiando && (
+            <CopiarTurnoModal
+              turno={turnoCopiando}
+              empleados={empleados}
+              empleadoActualId={empleadoSeleccionado?.id}
+              copiando={copiandoTurno}
+              error={errorCopiar}
+              onClose={() => { if (!copiandoTurno) setTurnoCopiando(null); }}
+              onCopiar={handleCopiarTurno}
+            />
+          )}
         </div>
       </main>
     </div>
